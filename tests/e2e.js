@@ -8,7 +8,7 @@ let pass=0,fail=0;const ok=(c,m)=>{c?pass++:fail++;console.log((c?'  ✓ ':'  �
  const b=await chromium.launch(process.env.CHROME?{executablePath:process.env.CHROME}:{});
  for(const [w,h] of [[1440,900],[768,1024],[390,844],[360,740]]){
   console.log(`\n# ${w}×${h}`);
-  const ctx=await b.newContext({viewport:{width:w,height:h},reducedMotion:'reduce',hasTouch:w<500,isMobile:w<500});
+  const ctx=await b.newContext({viewport:{width:w,height:h},reducedMotion:'reduce',hasTouch:w<500,isMobile:w<500,colorScheme:'light'});
   const pg=await ctx.newPage();const errs=[];
   pg.on('pageerror',e=>errs.push(String(e)));pg.on('console',m=>m.type()==='error'&&!/fonts\.g/.test(m.text())&&errs.push(m.text()));
   await pg.goto(url,{waitUntil:'networkidle'}).catch(()=>pg.goto(url));
@@ -56,6 +56,22 @@ let pass=0,fail=0;const ok=(c,m)=>{c?pass++:fail++;console.log((c?'  ✓ ':'  �
   await pg.click('#showRec');await pg.waitForTimeout(100);ok(await pg.evaluate(()=>document.getElementById('rec').open),'модалка рекомендации открывается');
   await pg.screenshot({path:`${shots}/${w}-modal.png`});
   await pg.click('#closeRec');ok(!(await pg.evaluate(()=>document.getElementById('rec').open)),'модалка закрывается');
+  // тема
+  const bg0=await pg.evaluate(()=>getComputedStyle(document.body).backgroundColor);
+  const th0=await pg.getAttribute('html','data-theme');
+  await pg.click('#themeBtn');await pg.waitForTimeout(450);
+  const th1=await pg.getAttribute('html','data-theme');const bg1=await pg.evaluate(()=>getComputedStyle(document.body).backgroundColor);
+  ok(th0!==th1&&bg0!==bg1,`переключатель темы: ${th0} → ${th1}`);
+  ok(await pg.evaluate(()=>localStorage.getItem('ns-theme'))===th1,'выбор темы сохраняется');
+  const lowC=await pg.evaluate(()=>{const lum=c=>{const m=c.match(/[\d.]+/g).map(Number).slice(0,3).map(v=>{v/=255;return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4)});return .2126*m[0]+.7152*m[1]+.0722*m[2]};
+    const bg=lum(getComputedStyle(document.body).backgroundColor);let bad=[];
+    document.querySelectorAll('#dyn text, #gauge text, #funnelSvg text, #rings text, h1, h2, .stat-row b, .kpi .val').forEach(t=>{const st=getComputedStyle(t);const c=t.tagName==='text'||t.tagName==='tspan'?st.fill:st.color;if(!c||!c.startsWith('rgb'))return;
+      if(t.closest('#funnelSvg')&&st.fill==='rgb(255, 255, 255)')return;
+      const l=lum(c),r=(Math.max(l,bg)+.05)/(Math.min(l,bg)+.05);if(r<3)bad.push((t.textContent||'').slice(0,12)+':'+r.toFixed(1))});return bad});
+  ok(lowC.length===0,'контраст текста ≥ 3:1 в тёмной теме'+(lowC.length?' '+lowC.join(', '):''));
+  await pg.screenshot({path:`${shots}/${w}-${th1}.png`,fullPage:true});
+  await pg.click('#themeBtn');await pg.waitForTimeout(300);
+  ok(await pg.getAttribute('html','data-theme')===th0,'тема возвращается обратно');
   // согласованность
   const body=await t('body');ok(body.includes('10 человек')&&body.includes('8 ч 40'),'выводы совпадают с расчётом');
   ok(errs.length===0,'нет ошибок JS'+(errs.length?': '+errs.join(' | '):''));
